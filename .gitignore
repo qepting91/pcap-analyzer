@@ -1,0 +1,7 @@
+pcap/
+*.pcap
+*.pcapng
+*.json
+*.log
+*.exe
+report_*.html

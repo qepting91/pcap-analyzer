@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PCAP Forensic Dashboard</title>
+    
+    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/jquery.dataTables.min.css">
+    <link rel="stylesheet" href="https://cdn.datatables.net/responsive/2.5.0/css/responsive.dataTables.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        :root {
+            --bg-dark: #0f172a;
+            --bg-card: #1e293b;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --blue: #3b82f6;
+            --red: #ef4444;
+            --green: #10b981;
+            --border: #334155;
+        }
+
+        body {
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container { max-width: 1600px; margin: 0 auto; }
+        
+        /* Header */
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 20px;
+            margin-bottom: 30px;
+        }
+        .header h1 { margin: 0; font-size: 1.5rem; letter-spacing: 1px; }
+        .header p { margin: 5px 0 0 0; color: var(--text-muted); font-size: 0.9rem; }
+
+        /* Drop Zone */
+        .drop-zone {
+            border: 2px dashed #475569;
+            border-radius: 8px;
+            padding: 50px;
+            text-align: center;
+            background: var(--bg-card);
+            cursor: pointer;
+            transition: all 0.2s;
+            margin-bottom: 30px;
+        }
+        .drop-zone:hover { border-color: var(--blue); background: #243042; }
+        .drop-zone h2 { margin-top: 0; }
+        
+        .hidden { display: none !important; }
+
+        /* Grid Layout */
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 20px;
+            margin-bottom: 25px;
+        }
+        .col-span-2 { grid-column: span 2; }
+        .col-span-3 { grid-column: span 3; }
+
+        /* Cards */
+        .card {
+            background: var(--bg-card);
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.2);
+            position: relative;
+        }
+        .card h3 {
+            margin: 0 0 15px 0;
+            color: var(--text-muted);
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 10px;
+        }
+
+        /* Metrics */
+        .metric-big { font-size: 2.5rem; font-weight: 700; line-height: 1; margin-bottom: 5px; }
+        .metric-label { font-size: 0.9rem; color: var(--text-muted); }
+        .stat-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+
+        /* Tables */
+        .mini-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+        .mini-table td { padding: 8px 0; border-bottom: 1px solid var(--border); }
+        .mini-table tr:last-child td { border-bottom: none; }
+        .bar-bg { background: rgba(255,255,255,0.05); height: 6px; border-radius: 3px; width: 100%; margin-top: 5px; overflow: hidden; }
+        .bar-fill { background: var(--blue); height: 100%; }
+
+        /* DataTables Overrides */
+        .dataTables_wrapper { background: var(--bg-card); padding: 20px; border-radius: 8px; }
+        table.dataTable tbody tr { background-color: var(--bg-card) !important; color: var(--text-muted); }
+        table.dataTable thead th { color: var(--text-main); border-bottom: 1px solid var(--border) !important; }
+        .dataTables_length select, .dataTables_filter input { background: #0f172a; color: white; border: 1px solid var(--border); border-radius: 4px; padding: 4px; }
+
+        /* Badges */
+        .badge { padding: 3px 8px; border-radius: 4px; font-size: 0.75em; font-weight: 700; text-transform: uppercase; }
+        .badge-dns { background: rgba(59, 130, 246, 0.15); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3); }
+        .badge-http { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); }
+        .badge-flow { background: rgba(148, 163, 184, 0.15); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3); }
+
+        .btn-reset {
+            background: var(--bg-card); border: 1px solid var(--border); color: var(--text-main);
+            padding: 8px 16px; border-radius: 4px; cursor: pointer; transition: background 0.2s;
+        }
+        .btn-reset:hover { background: #263344; }
+
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <div>
+            <h1>PCAP Forensic Dashboard</h1>
+            <p>Analyze <code>dashboard_metrics.json</code> or drill down into <code>suspicious_activity.json</code></p>
+        </div>
+        <div>
+            <button class="btn-reset" onclick="location.reload()">Reset Viewer</button>
+        </div>
+    </div>
+
+    <div id="dropZone" class="drop-zone">
+        <h2 style="color: var(--blue); margin-bottom: 10px;">Drag & Drop JSON Artifact</h2>
+        <p style="margin-bottom: 20px;">Support for: <b>dashboard_metrics_*.json</b> OR <b>suspicious_activity_*.json</b></p>
+        <input type="file" id="fileInput" accept=".json" style="display: none;">
+        <span style="font-size: 3rem; color: var(--border);">📂</span>
+    </div>
+
+    <div id="dashboardView" class="hidden">
+        <div style="margin-bottom: 10px; text-align: right; font-size: 0.8rem; color: var(--text-muted);">
+            Run ID: <span id="runId"></span>
+        </div>
+
+        <div class="grid">
+            <div class="card">
+                <h3>Total Events</h3>
+                <div class="metric-big" id="totalEvents">0</div>
+                <div class="metric-label">Packets Parsed</div>
+            </div>
+            <div class="card">
+                <h3>Suspicious Flows</h3>
+                <div class="metric-big" id="suspiciousCount" style="color: var(--red);">0</div>
+                <div class="metric-label">Non-Standard Ports</div>
+            </div>
+            <div class="card">
+                <h3>Unique Hosts</h3>
+                <div class="metric-big" id="uniqueIPs" style="color: var(--green);">0</div>
+                <div class="metric-label">Source & Destination IPs</div>
+            </div>
+            <div class="card">
+                <h3>Protocol Mix</h3>
+                <div style="height: 120px;"><canvas id="protoChart"></canvas></div>
+            </div>
+        </div>
+
+        <div class="grid">
+            <div class="card col-span-4" style="height: 300px;">
+                <h3>Traffic Timeline (Events per Minute)</h3>
+                <div style="height: 240px; width: 100%;"><canvas id="timelineChart"></canvas></div>
+            </div>
+        </div>
+
+        <div class="grid">
+            <div class="card col-span-2">
+                <h3>Top Source IPs (Senders)</h3>
+                <table class="mini-table" id="srcTable"><tbody></tbody></table>
+            </div>
+            <div class="card col-span-2">
+                <h3>Top Destination IPs (Receivers)</h3>
+                <table class="mini-table" id="dstTable"><tbody></tbody></table>
+            </div>
+        </div>
+    </div>
+
+    <div id="tableView" class="hidden">
+        <div class="card">
+            <h3 id="tableTitle">Detailed Packet Log</h3>
+            <table id="mainTable" class="display responsive nowrap" style="width:100%">
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>File</th>
+                        <th>Type</th>
+                        <th>Source</th>
+                        <th>Target</th>
+                        <th>Protocol</th>
+                        <th>Details</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+
+<script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/responsive/2.5.0/js/dataTables.responsive.min.js"></script>
+
+<script>
+    const dz = document.getElementById('dropZone');
+    const fi = document.getElementById('fileInput');
+
+    // Drag & Drop Handlers
+    dz.onclick = () => fi.click();
+    dz.ondragover = (e) => e.preventDefault();
+    dz.ondrop = (e) => { e.preventDefault(); handleFile(e.dataTransfer.files[0]); };
+    fi.onchange = (e) => handleFile(e.target.files[0]);
+
+    function handleFile(file) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            try {
+                const json = JSON.parse(e.target.result);
+                routeData(json, file.name);
+            } catch (err) {
+                alert("Error: File is not valid JSON.");
+            }
+        };
+        reader.readAsText(file);
+    }
+
+    function routeData(data, filename) {
+        $('#dropZone').addClass('hidden');
+
+        // 1. Check if it's the "Dashboard Metrics" file
+        if (data.time_series && data.top_src) {
+            renderDashboard(data);
+        }
+        // 2. Check if it's an Event Array (Suspicious Activity or Full Capture)
+        else if (Array.isArray(data)) {
+            renderTable(data, filename);
+        } 
+        else {
+            alert("Unknown JSON format. Please upload a valid report from the PCAP Analyzer.");
+            $('#dropZone').removeClass('hidden');
+        }
+    }
+
+    // --- RENDER DASHBOARD ---
+    function renderDashboard(stats) {
+        $('#dashboardView').removeClass('hidden');
+        
+        // Basic Stats
+        $('#runId').text(stats.generated_at);
+        $('#totalEvents').text(stats.total_events.toLocaleString());
+        $('#suspiciousCount').text(stats.suspicious_count.toLocaleString());
+        $('#uniqueIPs').text(stats.unique_ips.toLocaleString());
+
+        // Timeline Chart
+        const tCtx = document.getElementById('timelineChart').getContext('2d');
+        const sortedTime = Object.keys(stats.time_series).sort();
+        const timeData = sortedTime.map(k => stats.time_series[k]);
+        
+        new Chart(tCtx, {
+            type: 'line',
+            data: {
+                labels: sortedTime,
+                datasets: [{
+                    label: 'Events',
+                    data: timeData,
+                    borderColor: '#3b82f6',
+                    backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                    fill: true,
+                    tension: 0.3
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { 
+                    x: { grid: { display: false }, ticks: { color: '#94a3b8' } },
+                    y: { grid: { color: '#334155' }, ticks: { color: '#94a3b8' } }
+                }
+            }
+        });
+
+        // Protocol Chart
+        const pCtx = document.getElementById('protoChart').getContext('2d');
+        new Chart(pCtx, {
+            type: 'doughnut',
+            data: {
+                labels: Object.keys(stats.type_counts),
+                datasets: [{
+                    data: Object.values(stats.type_counts),
+                    backgroundColor: ['#3b82f6', '#10b981', '#64748b', '#f59e0b'],
+                    borderWidth: 0
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } }
+            }
+        });
+
+        // Top Talkers Tables
+        fillTable('#srcTable', stats.top_src, stats.total_events);
+        fillTable('#dstTable', stats.top_dst, stats.total_events);
+    }
+
+    function fillTable(selector, dataMap, total) {
+        const sorted = Object.entries(dataMap).sort((a,b) => b[1] - a[1]).slice(0, 5);
+        const tbody = $(selector + ' tbody');
+        
+        sorted.forEach(([ip, count]) => {
+            const pct = Math.round((count / total) * 100);
+            tbody.append(`
+                <tr>
+                    <td style="width: 40%">${ip}</td>
+                    <td style="width: 20%; text-align: right;"><b>${count.toLocaleString()}</b></td>
+                    <td style="width: 40%; padding-left: 15px;">
+                        <div class="bar-bg"><div class="bar-fill" style="width: ${pct}%"></div></div>
+                    </td>
+                </tr>
+            `);
+        });
+    }
+
+    // --- RENDER TABLE (For Drill-Down) ---
+    function renderTable(data, filename) {
+        $('#tableView').removeClass('hidden');
+        $('#tableTitle').text("Viewing Log: " + filename);
+
+        $('#mainTable').DataTable({
+            data: data,
+            order: [[0, 'desc']],
+            pageLength: 25,
+            columns: [
+                { data: 'timestamp', render: d => d.split('T')[1].split('+')[0] },
+                { data: 'source_file', render: d => `<span style="color:#64748b">${d}</span>` },
+                { 
+                    data: 'event_type',
+                    render: function(d) {
+                        if(d.includes('DNS')) return '<span class="badge badge-dns">DNS</span>';
+                        if(d.includes('HTTP')) return '<span class="badge badge-http">HTTP</span>';
+                        return '<span class="badge badge-flow">FLOW</span>';
+                    }
+                },
+                { data: 'src_ip' },
+                { 
+                    data: null, 
+                    render: d => {
+                        const style = ['80','443','53'].includes(d.dst_port) ? '' : 'color:#ef4444; font-weight:bold';
+                        return `<span style="${style}">${d.dst_ip}:${d.dst_port}</span>`;
+                    }
+                },
+                { data: 'protocol' },
+                { data: 'description' }
+            ]
+        });
+    }
+</script>
+</body>
+</html>
